@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  wallet        Wallet?
+  groupMembers  GroupMember[]
+  expenses      Expense[]       @relation("PaidBy")
+  expenseSplits ExpenseSplit[]
+  votes         ExpenseVote[]
+  notifications Notification[]
+  settlementsFrom Settlement[] @relation("SettlementFrom")
+  settlementsTo   Settlement[] @relation("SettlementTo")
+  createdGroups   Group[]      @relation("GroupCreator")
+}
+
+model Wallet {
+  id                  String @id @default(cuid())
+  userId              String @unique
+  address             String @unique
+  encryptedPrivateKey String
+  encryptedMnemonic   String
+  encryptionSalt      String
+  encryptionNonce     String
+  createdAt           DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Group {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy   User          @relation("GroupCreator", fields: [createdById], references: [id])
+  members     GroupMember[]
+  expenses    Expense[]
+  settlements Settlement[]
+}
+
+model GroupMember {
+  id       String   @id @default(cuid())
+  groupId  String
+  userId   String
+  joinedAt DateTime @default(now())
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+}
+
+model Expense {
+  id               String   @id @default(cuid())
+  groupId          String
+  description      String
+  amount           BigInt   // Amount in smallest unit (e.g., Planck for PAS)
+  paidById         String
+  status           String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  approvalDeadline DateTime // 2 hours after creation
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  group  Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  paidBy User           @relation("PaidBy", fields: [paidById], references: [id])
+  splits ExpenseSplit[]
+  votes  ExpenseVote[]
+}
+
+model ExpenseSplit {
+  id        String  @id @default(cuid())
+  expenseId String
+  userId    String
+  amount    BigInt  // Amount owed by this user
+  isPayer   Boolean @default(false)
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([expenseId, userId])
+}
+
+model ExpenseVote {
+  id        String   @id @default(cuid())
+  expenseId String
+  userId    String
+  vote      String   // APPROVE, REJECT
+  createdAt DateTime @default(now())
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([expenseId, userId])
+}
+
+model Settlement {
+  id         String   @id @default(cuid())
+  groupId    String
+  fromUserId String
+  toUserId   String
+  amount     BigInt
+  txHash     String?
+  status     String   @default("PENDING") // PENDING, SUBMITTED, CONFIRMED, FAILED
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  group    Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  fromUser User  @relation("SettlementFrom", fields: [fromUserId], references: [id])
+  toUser   User  @relation("SettlementTo", fields: [toUserId], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String   // EXPENSE_ADDED, EXPENSE_APPROVED, EXPENSE_REJECTED, VOTE_RECEIVED, SETTLEMENT_INITIATED, SETTLEMENT_COMPLETED, SETTLEMENT_FAILED, GROUP_INVITATION, MEMBER_JOINED
+  title     String
+  message   String
+  data      String?  // JSON string for additional data
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
